@@ -1,0 +1,6 @@
+node_modules/
+# Không bao giờ đưa dữ liệu cá nhân lên kho mã nguồn
+du-lieu*.json
+so-dong-tien-*.json
+*.csv
+*.xlsx
