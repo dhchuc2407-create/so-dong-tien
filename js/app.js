@@ -1,13 +1,16 @@
 import * as C from './core.js';
 import * as V from './vault.js';
-import { h, $, icon, toast, sheet, closeSheets, confirmBox, moneyInput, field, seg, lineChart, barChart } from './ui.js';
+import { h, $, icon, tile, toast, sheet, closeSheets, confirmBox, moneyInput, field, seg } from './ui.js';
+import { chartDefs, lines, ring, spark } from './charts.js';
+import { analysis } from './analysis.js';
+import { lensFilter } from './lens.js';
 
 const app = $('#app');
 let S = null, K = null;              // dữ liệu đang mở và khóa mã hóa, chỉ có trong bộ nhớ
 let hiddenAt = 0, lastTouch = Date.now(), picking = false;
 const today = () => C.isoDate(new Date());
 const nowYm = () => C.ymOf(today());
-const ui = { tab: 'home', ym: nowYm(), kind: 'all', q: '', planYear: C.yearOf(nowYm()), rep: 'pl', per: 'month', pct: 1 };
+const ui = { tab: 'home', ym: nowYm(), kind: 'all', q: '', planYear: C.yearOf(nowYm()), area: 'health', per: 'month', pct: 1 };
 
 // ---------- Định dạng ----------
 const DOT = '••••••';
@@ -19,6 +22,18 @@ const ymShort = ym => `T${C.monthOf(ym)}/${C.yearOf(ym)}`;
 const dayName = d => `${d.slice(8)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 const acc = id => S.accounts.find(a => a.id === id);
 const catOf = id => S.cats.find(c => c.id === id);
+// Biểu tượng và màu đi theo nhóm, không đổi theo thứ hạng hay kỳ xem.
+const G_ICON = { 'g-luong1': 'wallet', 'g-luong2': 'layers', 'g-bosung': 'add', 'g-antoan': 'shield', 'g-letet': 'gift', 'g-thukhac': 'star', 'g-canhan': 'user', 'g-phatsinh': 'cart', 'g-baohiem': 'umbrella', 'g-congtac': 'bag', 'g-tet': 'gift', [C.DEBT_GROUP]: 'back' };
+const groupIcon = g => G_ICON[g?.id] ?? 'star';
+const groupCls = g => `s${S.groups.filter(x => x.k === g?.k).findIndex(x => x.id === g?.id) % 6 + 1}`;
+// Hạng mục có biểu tượng riêng theo tên, không khớp thì dùng biểu tượng của nhóm.
+const C_ICON = [[/an uong|thuc pham|cho/, 'food'], [/di lai|xang|xe/, 'car'], [/dien thoai|cong nghe/, 'phone'], [/the thao|giai tri/, 'ball'], [/con cai/, 'kid'], [/hoc phi|hoc tap/, 'study'], [/gia dinh|bo me/, 'family'], [/suc khoe|thuoc/, 'heart'], [/nha o|dien - nuoc/, 'home'], [/quan ao/, 'shirt'], [/hieu hi|cuoi|qua tang/, 'gift'], [/giao luu/, 'cup'], [/nghiem thu|cong trinh|sx khac|lam them/, 'tools'], [/phu cap/, 'heart'], [/hoan thue/, 'receipt'], [/lai tien/, 'percent']];
+const catIcon = c => C_ICON.find(([re]) => re.test(fold(c.name)))?.[1] ?? groupIcon(S.groups.find(g => g.id === c.g));
+const catTile = c => c ? tile(catIcon(c), groupCls(S.groups.find(g => g.id === c.g))) : tile('star', 'mute');
+const groupTile = g => g ? tile(groupIcon(g), groupCls(g)) : tile('star', 'mute');
+const ACC_ICON = { cash: 'wallet', bank: 'bank', saving: 'shield', invest: 'chart', lend: 'user' };
+const accIcon = a => ACC_ICON[a.type];
+const accTile = a => tile(accIcon(a), `s${Object.keys(C.ACCOUNT_TYPES).indexOf(a.type) + 1}`);
 const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
 
 // ---------- Lưu ----------
@@ -127,7 +142,7 @@ function setupScreen() {
 }
 function open(k, state) {
   K = k; S = state; lastTouch = Date.now();
-  Object.assign(ui, { tab: 'home', ym: nowYm(), planYear: C.yearOf(nowYm()), kind: 'all', q: '' });
+  Object.assign(ui, { tab: 'home', ym: nowYm(), planYear: C.yearOf(nowYm()), kind: 'all', q: '', incYear: undefined, expYear: undefined, flowYm: undefined });
   render();
 }
 function welcome() {
@@ -154,13 +169,20 @@ for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { lastTo
 setInterval(() => { if (S && !document.hidden && Date.now() - lastTouch > Math.max(1, S.settings.autoLock) * 60e3 + 60e3) lock(); }, 15e3);
 
 // ---------- Khung ----------
-const TABS = [['home', 'Tổng quan', 'home'], ['book', 'Sổ', 'book'], null, ['plan', 'Kế hoạch', 'plan'], ['report', 'Báo cáo', 'report']];
+const TABS = [['home', 'Tổng quan', 'home'], ['book', 'Sổ', 'book'], null, ['plan', 'Kế hoạch', 'plan'], ['report', 'Phân tích', 'chart']];
 let drawn = '';
 function render() {
   if (!S) return;
   const y = scrollY, view = { home, book, plan, report, more }[ui.tab];
   const typing = document.activeElement?.id === 'q';
-  app.replaceChildren(h('main', { class: 'wrap' }, view()));
+  const kept = $('.areas')?.scrollLeft ?? 0;
+  app.replaceChildren(h('main', { class: `wrap ${drawn === ui.tab ? '' : 'enter'}` }, view()));
+  const strip = $('.areas'), on = strip?.querySelector('[aria-pressed=true]');
+  if (strip) {
+    strip.scrollLeft = kept;
+    const over = on.offsetLeft + on.offsetWidth + 60 - strip.clientWidth, under = on.offsetLeft - 60;
+    if (strip.scrollLeft < over) strip.scrollLeft = over; else if (strip.scrollLeft > under) strip.scrollLeft = Math.max(0, under);
+  }
   drawTabs();
   if (typing) { const q = $('#q'); q?.focus(); q?.setSelectionRange(q.value.length, q.value.length); }
   scrollTo(0, drawn === ui.tab ? y : 0);
@@ -174,6 +196,7 @@ function drawTabs() {
       ? h('button', { 'data-tab': t[0], onclick: () => go(t[0]) }, icon(t[2]), t[1])
       : h('button', { class: 'add', 'aria-label': 'Ghi thu chi', onclick: () => txSheet() }, h('span', {}, icon('plus'))))));
     document.body.append(nav);
+    lensFilter(nav);
   }
   nav.querySelectorAll('[data-tab]').forEach(b => b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   const i = TABS.findIndex(t => t?.[0] === ui.tab), lens = nav.querySelector('.lens');
@@ -182,11 +205,12 @@ function drawTabs() {
 }
 const go = (tab, more) => { Object.assign(ui, more, { tab }); drawn = ''; render(); };
 const set = o => { Object.assign(ui, o); render(); };
-const top = (title, ...extra) => h('header', { class: 'top' }, h('h1', {}, title), extra,
+const appTheme = window.appTheme;
+const top = (title, over) => h('header', { class: 'top' }, h('div', {}, over && h('small', {}, over), h('h1', {}, title)),
   h('button', { class: 'round', 'aria-label': S.settings.hide ? 'Hiện số tiền' : 'Che số tiền', 'aria-pressed': String(S.settings.hide), onclick: () => commit(s => { s.settings.hide = !s.settings.hide; }) }, icon('eye')),
   h('button', { class: 'round', 'aria-label': 'Tài khoản và cài đặt', onclick: () => go('more') }, icon('gear')));
 const switcher = (label, prev, next) => h('div', { class: 'switch' }, h('button', { class: 'round', 'aria-label': 'Kỳ trước', onclick: prev }, icon('left')), h('b', {}, label), h('button', { class: 'round', 'aria-label': 'Kỳ sau', onclick: next }, icon('right')));
-const row = (title, sub, right, onclick, cls = '') => h(onclick ? 'button' : 'div', { class: `row ${cls}`, onclick }, h('div', {}, h('div', { class: 't' }, title), sub && h('small', {}, sub)), h('div', { class: 'r' }, right), onclick && icon('right'));
+const row = (title, sub, right, onclick, cls = '', lead = null) => h(onclick ? 'button' : 'div', { class: `row ${cls}`, onclick }, lead, h('div', {}, h('div', { class: 't' }, title), sub && h('small', {}, sub)), h('div', { class: 'r' }, right), onclick && icon('right'));
 const meter = (part, whole, cls = '') => h('div', { class: `meter ${cls}` }, h('i', { w: `${Math.min(100, whole > 0 ? part / whole * 100 : part > 0 ? 100 : 0)}%` }));
 
 // ---------- Tổng quan ----------
@@ -203,29 +227,33 @@ function home() {
   const up = C.upcoming(S, today()), left = m.expPlan - m.expAct;
   const recent = [...S.tx].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 5);
   const stale = S.tx.length > 0 && (!S.lastBackup || Date.now() - Date.parse(S.lastBackup) > 14 * 864e5);
-  const prog = (name, a, p, out) => h('div', { class: 'prog' }, h('div', {}, h('span', {}, name), h('span', { class: 'num' }, h('b', {}, money(a)), p > 0 && ` / ${money(p)}`)), meter(a, p, out ? (p > 0 && a > p ? 'over' : 'out') : ''));
+  const DAY = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][new Date().getDay()];
+  const big = (name, a, p, cls, over) => h('div', { class: 'half' }, ring({ part: p > 0 ? a / p : a > 0 ? 1 : 0, value: p > 0 ? `${Math.round(a / p * 100)}%` : '', cls: over ? 'over' : cls, size: 84 }), h('small', {}, name), h('b', { class: 'num' }, short(a)), p > 0 && h('small', { class: 'num' }, `Kế hoạch ${short(p)}`));
+  const act = (ic, name, cls, run) => h('button', { onclick: run }, tile(ic, cls), name);
+  const debt0 = S.debts.filter(d => C.debtLeft(S, d) > 0).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'))[0];
   return [
-    top('Tổng quan'),
-    low && h('div', { class: `alert ${low.bal < 0 ? 'bad' : ''}` }, icon('warn'), h('div', {}, low.bal < 0
+    top('Tổng quan', `${DAY}, ${dayName(today())}`),
+    h('section', { class: 'card slab' }, h('p', {}, 'Tiền dùng được'), h('div', { class: 'big' }, money(t.liquid)),
+      pr.length > 1 && !S.settings.hide && [spark([t.liquid, ...pr.map(p => p.bal)]), h('small', { class: 'cap' }, `Dự kiến ${short(pr.at(-1).bal)} vào cuối ${ymName(pr.at(-1).ym).toLowerCase()}`)],
+      h('div', { class: 'trio' }, [['Đầu tư', t.invest], ['Nợ phải trả', t.owe], ['Tài sản ròng', t.net]].map(([l, v]) => h('div', {}, h('small', {}, l), h('b', {}, short(v)))))),
+    h('div', { class: 'quick' }, act('up', 'Ghi chi', 's2', () => txSheet({ k: 'chi' })), act('down', 'Ghi thu', 's3', () => txSheet({ k: 'thu' })), act('swap', 'Chuyển', 's1', () => txSheet({ k: 'ck' })),
+      act('back', 'Trả nợ', 's6', () => debt0 ? debtSheet(debt0) : debtSheet())),
+    low && h('button', { class: `alert ${low.bal < 0 ? 'bad' : ''}`, onclick: () => go('report', { area: 'flow' }) }, icon('warn'), h('div', {}, low.bal < 0
       ? `Cuối ${ymName(low.ym).toLowerCase()} dự kiến thiếu ${money(-low.bal)}. Cần giảm chi hoặc dời khoản trả.`
       : `Cuối ${ymName(low.ym).toLowerCase()} số dư dự kiến còn ${money(low.bal)}, dưới mức dự phòng ${money(res)}.`)),
-    stale && h('button', { class: 'alert', onclick: backupSheet }, icon('warn'), h('div', {}, S.lastBackup ? 'Đã hơn 14 ngày chưa sao lưu. ' : 'Sổ chưa có bản sao lưu nào. ', h('b', {}, 'Sao lưu ngay'))),
-    h('section', { class: 'card hero' }, h('p', { class: 'note' }, 'Tiền dùng được'), h('div', { class: 'big' }, money(t.liquid)),
-      h('div', { class: 'tiles' }, [['Đầu tư', t.invest], ['Nợ phải trả', t.owe], ['Tài sản ròng', t.net]].map(([l, v]) => h('div', {}, h('small', {}, l), h('b', {}, short(v)))))),
+    stale && h('button', { class: 'alert', onclick: backupSheet }, icon('cloud'), h('div', {}, S.lastBackup ? 'Đã hơn 14 ngày chưa sao lưu. ' : 'Sổ chưa có bản sao lưu. ', h('b', {}, 'Sao lưu ngay'))),
     h('section', { class: 'card' }, h('div', { class: 'head' }, h('h2', {}, ymName(nowYm())), h('button', { class: 'link', onclick: () => monthSheet(nowYm()) }, 'Chi tiết')),
-      prog('Đã thu', m.incAct, m.incPlan), prog('Đã chi', m.expAct, m.expPlan, true),
-      m.expPlan > 0 && h('p', { class: 'note' }, left >= 0 ? `Còn được chi ${money(left)} theo kế hoạch tháng này.` : `Đã vượt kế hoạch chi ${money(-left)}.`)),
-    h('section', { class: 'card' }, h('h2', {}, 'Số dư dự kiến cuối tháng'),
+      h('div', { class: 'halves' }, big('Đã thu', m.incAct, m.incPlan, 's1'), big('Đã chi', m.expAct, m.expPlan, 's2', m.expPlan > 0 && m.expAct > m.expPlan)),
+      m.expPlan > 0 && h('p', { class: 'note strip' }, left >= 0 ? `Còn được chi ${money(left)} theo kế hoạch tháng này.` : `Đã vượt kế hoạch chi ${money(-left)}.`)),
+    h('section', { class: 'card' }, h('div', { class: 'head' }, h('h2', {}, 'Số dư dự kiến'), h('button', { class: 'link', onclick: () => go('report', { area: 'flow' }) }, 'Phân tích')),
       pr.length ? [
         seg([[1, 'Thu đủ kế hoạch'], [0.85, 'Thu được 85%']], ui.pct, v => set({ pct: v }), 'Tình huống thu'),
-        lineChart({ points: pr.map(p => ({ ...p, v: p.bal, x: `T${C.monthOf(p.ym)}` })), reserve: res, hide: S.settings.hide, label: 'Số dư dự kiến cuối từng tháng',
-          describe: p => [h('b', {}, `${ymName(p.ym)}: ${money(p.bal)}`), h('br'), `Còn thu ${short(p.inc)}, còn chi ${short(p.exp)}`] }),
-        h('details', {}, h('summary', {}, 'Xem bảng số'), h('table', {}, h('thead', {}, h('tr', {}, ['Tháng', 'Thu', 'Chi', 'Cuối tháng'].map(x => h('th', {}, x)))),
-          h('tbody', {}, pr.map(p => h('tr', {}, h('td', {}, ymShort(p.ym)), h('td', {}, short(p.inc)), h('td', {}, short(p.exp)), h('td', { class: p.bal < 0 ? 'neg' : '' }, short(p.bal))))))),
+        lines({ xs: pr.map(p => `T${C.monthOf(p.ym)}`), names: pr.map(p => ymName(p.ym)), series: [{ name: 'Số dư', cls: 's1', vals: pr.map(p => p.bal) }], reserve: res, hide: S.settings.hide, label: 'Số dư dự kiến cuối từng tháng',
+          sub: i => `Còn thu ${short(pr[i].inc)} · Còn chi ${short(pr[i].exp)}` }),
       ] : h('p', { class: 'note' }, 'Lập kế hoạch thu chi để xem số dư các tháng tới. ', h('button', { class: 'link', onclick: () => go('plan') }, 'Lập kế hoạch'))),
-    h('section', { class: 'card' }, h('h2', {}, 'Sắp phải chi'), up.length ? h('div', { class: 'list' }, up.map(u => row(u.name,
+    h('section', { class: 'card' }, h('h2', {}, 'Sắp phải chi'), up.length ? h('div', { class: 'list' }, up.map(u => { const g = S.groups.find(x => x.id === (u.kind === 'debt' ? C.DEBT_GROUP : u.id)); return row(u.name,
       u.kind === 'debt' ? `${u.late ? 'Quá hạn từ' : 'Hạn'} ${dayName(u.date)}` : ymName(u.date), num(u.amt, u.late ? 'neg' : ''),
-      () => txSheet({ k: 'chi', amt: u.amt, c: S.cats.find(c => c.g === (u.kind === 'debt' ? C.DEBT_GROUP : u.id))?.id, debt: u.kind === 'debt' ? u.id : undefined })))) : h('p', { class: 'note' }, 'Không có khoản lớn nào trong 4 tháng tới.')),
+      () => txSheet({ k: 'chi', amt: u.amt, c: S.cats.find(c => c.g === g.id)?.id, debt: u.kind === 'debt' ? u.id : undefined }), '', groupTile(g)); })) : h('p', { class: 'note' }, 'Không có khoản lớn nào trong 4 tháng tới.')),
     h('section', { class: 'card' }, h('div', { class: 'head' }, h('h2', {}, 'Mới ghi'), h('button', { class: 'link', onclick: () => go('book', { ym: nowYm(), kind: 'all', q: '' }) }, 'Xem sổ')),
       recent.length ? h('div', { class: 'list' }, recent.map(x => txRow(x, true))) : h('p', { class: 'note' }, 'Chưa có giao dịch. Bấm nút + để ghi khoản đầu tiên.')),
   ];
@@ -235,9 +263,9 @@ function home() {
 const KIND = { chi: 'Chi', thu: 'Thu', ck: 'Chuyển khoản', dc: 'Điều chỉnh' };
 function txRow(t, withDay) {
   const name = t.k === 'ck' ? `${acc(t.a)?.name ?? '?'} → ${acc(t.b)?.name ?? '?'}` : t.k === 'dc' ? 'Điều chỉnh số dư' : catOf(t.c)?.name ?? 'Chưa phân loại';
-  const sub = [withDay && dayName(t.d), t.k !== 'ck' && (acc(t.a)?.name ?? 'Chưa gắn tài khoản'), t.n].filter(Boolean).join(' · ');
+  const sub = [withDay && dayName(t.d), t.k !== 'ck' && (acc(t.a)?.name ?? (withDay ? null : 'Chưa gắn tài khoản')), t.n].filter(Boolean).join(' · ');
   const sign = t.k === 'thu' ? '+' : t.k === 'chi' ? '−' : '';
-  return row(name, sub, h('span', { class: `num ${t.k === 'thu' ? 'pos' : ''}` }, S.settings.hide ? DOT : sign + C.fmt(t.amt)), () => txSheet(t));
+  return row(name, sub, h('span', { class: `num ${t.k === 'thu' ? 'pos' : ''}` }, S.settings.hide ? DOT : sign + C.fmt(t.amt)), () => txSheet(t), '', t.k === 'ck' ? tile('swap', 's1') : t.k === 'dc' ? tile('swap', 'mute') : catTile(catOf(t.c)));
 }
 function book() {
   const q = fold(ui.q.trim()), digits = ui.q.replace(/\D/g, '');
@@ -252,7 +280,7 @@ function book() {
     top('Sổ giao dịch'), h('div', { class: 'search' }, icon('search'), input),
     !q && switcher(ymName(ui.ym), () => set({ ym: C.addMonths(ui.ym, -1) }), () => set({ ym: C.addMonths(ui.ym, 1) })),
     seg([['all', 'Tất cả'], ['thu', 'Thu'], ['chi', 'Chi'], ['ck', 'Chuyển']], ui.kind, v => set({ kind: v }), 'Loại giao dịch'),
-    h('section', { class: 'card' }, h('div', { class: 'tiles plain' }, [['Thu', inc], ['Chi', exp], ['Chênh lệch', inc - exp]].map(([l, v]) => h('div', {}, h('small', {}, l), h('b', {}, short(v)))))),
+    h('section', { class: 'card' }, h('div', { class: 'trio' }, [['Thu', inc], ['Chi', exp], ['Chênh lệch', inc - exp]].map(([l, v]) => h('div', {}, h('small', {}, l), h('b', {}, short(v)))))),
     days.map(d => [h('div', { class: 'day' }, h('span', {}, dayName(d))), h('section', { class: 'card' }, h('div', { class: 'list' }, list.filter(t => t.d === d).map(t => txRow(t))))]),
     !found && h('p', { class: 'empty' }, q ? 'Không tìm thấy giao dịch nào.' : 'Tháng này chưa ghi giao dịch.'),
     found > 200 && h('p', { class: 'empty' }, `Đang hiện 200 trên ${found} giao dịch. Gõ thêm để lọc.`),
@@ -291,7 +319,7 @@ function txSheet(t0 = {}) {
       t.k !== 'dc' && seg([['chi', 'Chi'], ['thu', 'Thu'], ['ck', 'Chuyển']], t.k, k => pick({ k }), 'Loại'),
       field(t.k === 'dc' ? 'Số điều chỉnh (âm là giảm)' : 'Số tiền (đồng)', amt),
       t.k !== 'dc' && h('div', { class: 'chips' }, ['000', '000.000'].map(z => h('button', { class: 'chip', type: 'button', onclick: () => { const v = amt.money() * (z === '000' ? 1e3 : 1e6); if (v <= 1e13) amt.value = v ? C.fmt(v) : ''; } }, `Thêm ${z}`))),
-      (t.k === 'thu' || t.k === 'chi') && [h('p', { class: 'note' }, 'Hạng mục'), h('div', { class: 'chips', role: 'group', 'aria-label': 'Hạng mục' }, cats.map(c => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(t.c === c.id), onclick: () => pick({ c: c.id }) }, c.name)))],
+      (t.k === 'thu' || t.k === 'chi') && [h('p', { class: 'note' }, 'Hạng mục'), h('div', { class: 'cats', role: 'group', 'aria-label': 'Hạng mục' }, cats.map(c => h('button', { type: 'button', 'aria-pressed': String(t.c === c.id), onclick: () => pick({ c: c.id }) }, catTile(c), h('span', {}, c.name))))],
       isDebt && debts.length > 0 && field('Trả cho khoản nợ', h('select', { value: t.debt || '', onchange: e => { t.debt = e.target.value; } }, h('option', { value: '' }, 'Không gắn khoản nào'), debts.map(d => h('option', { value: d.id }, d.who)))),
       h('div', { class: 'two' }, field(t.k === 'thu' ? 'Nhận vào' : 'Từ tài khoản', accSel('a', t.k === 'ck' ? 'Chọn' : 'Chưa gắn')), t.k === 'ck' ? field('Sang tài khoản', accSel('b', 'Chọn')) : field('Ngày', date)),
       t.k === 'ck' && field('Ngày', date),
@@ -326,7 +354,7 @@ function plan() {
       h('p', { class: 'note' }, 'Bấm vào một tháng để xem và sửa. Tháng đã qua lấy số thực tế. Cột Thu và Chi là số kế hoạch đủ; tình huống 85% chỉ áp dụng cho cột Cuối tháng.')),
     h('section', { class: 'card' }, h('h2', {}, `Kế hoạch ${y} theo khoản`), h('div', { class: 'list' }, S.groups.map(g => {
       const v = C.sum(months.map(ym => C.planByGroup(S, ym, today())[g.id] || 0));
-      return row(g.name, g.k === 'thu' ? 'Thu' : 'Chi', num(v), g.id === C.DEBT_GROUP ? debtsSheet : () => groupPlanSheet(g, y));
+      return row(g.name, g.k === 'thu' ? 'Thu' : 'Chi', num(v), g.id === C.DEBT_GROUP ? debtsSheet : () => groupPlanSheet(g, y), '', groupTile(g));
     }))),
   ];
 }
@@ -336,7 +364,7 @@ function monthSheet(ym) {
     const m = C.monthView(S, ym, today());
     const block = (k, title, a, p) => h('section', { class: 'card' }, h('div', { class: 'head' }, h('h3', {}, title), h('span', { class: 'num' }, `${money(a)} / ${money(p)}`)),
       h('div', { class: 'list' }, m.rows.filter(r => r.g.k === k).map(r => row(r.g.name, `Kế hoạch ${money(r.plan)}`, num(r.act, k === 'chi' && r.plan > 0 && r.act > r.plan ? 'neg' : ''),
-        () => { close(); r.g.id === C.DEBT_GROUP ? debtsSheet() : planCell(r.g, ym); }))));
+        () => { close(); r.g.id === C.DEBT_GROUP ? debtsSheet() : planCell(r.g, ym); }, '', groupTile(r.g)))));
     return [h('p', { class: 'note' }, 'Số bên phải là thực tế. Bấm vào một khoản để sửa kế hoạch.'), block('thu', 'Thu', m.incAct, m.incPlan), block('chi', 'Chi', m.expAct, m.expPlan),
       h('button', { class: 'btn', onclick: () => { close(); go('book', { ym, kind: 'all', q: '' }); } }, 'Xem giao dịch tháng này')];
   });
@@ -361,45 +389,8 @@ function groupPlanSheet(g, y) {
   });
 }
 
-// ---------- Báo cáo ----------
-function report() {
-  const y = C.yearOf(ui.ym), yr = ui.per === 'year', from = yr ? C.makeYm(y, 1) : ui.ym, to = yr ? C.makeYm(y, 12) : ui.ym;
-  const step = n => set({ ym: C.addMonths(ui.ym, yr ? 12 * n : n) });
-  const period = [seg([['month', 'Theo tháng'], ['year', 'Theo năm']], ui.per, v => set({ per: v }), 'Kỳ báo cáo'), switcher(yr ? `Năm ${y}` : ymName(ui.ym), () => step(-1), () => step(1))];
-  const views = {
-    pl: () => {
-      const r = C.statement(S, from, to), line = tot => l => h('div', { class: 'row' }, h('div', {}, h('div', { class: 'prog' }, h('div', {}, h('span', {}, l.cat.name), num(l.amt))), meter(l.amt, tot, l.cat.k === 'chi' ? 'out' : '')));
-      const sec = (title, list, tot) => h('section', { class: 'card' }, h('div', { class: 'head' }, h('h2', {}, title), h('b', { class: 'num' }, money(tot))), list.length ? h('div', { class: 'list' }, list.map(line(tot))) : h('p', { class: 'note' }, 'Chưa có số liệu trong kỳ.'));
-      return [period, h('section', { class: 'card hero' }, h('p', { class: 'note' }, 'Thu trừ chi'), h('div', { class: `big ${r.result < 0 ? 'neg' : ''}` }, money(r.result)),
-        r.incT > 0 && !r.expT && h('p', { class: 'note' }, 'Kỳ này chưa ghi khoản chi nào nên đây mới là tổng thu.'),
-        r.incT > 0 && r.expT > 0 && h('p', { class: 'note' }, `Giữ lại ${Math.round(r.result / r.incT * 100)}% tiền thu được.`)),
-        sec('Thu', r.inc, r.incT), sec('Chi', r.exp, r.expT),
-        r.debtT > 0 && h('section', { class: 'card' }, row('Trả nợ gốc', 'Không tính là chi phí, vì số nợ cũng giảm tương ứng', num(r.debtT)))];
-    },
-    cf: () => {
-      const f = C.cashflow(S, from, to);
-      const L = (n, v, cls) => (v || cls) && row(n, null, num(v, v < 0 ? 'neg' : ''), null, cls);
-      return [period, h('section', { class: 'card' }, h('h2', {}, 'Lưu chuyển tiền'), h('div', { class: 'list' },
-        L('Tiền đầu kỳ', f.open, ' '), L('Số dư ban đầu khi mở tài khoản', f.opened), L('Thu vào', f.inc, ' '), L('Chi ra', -f.exp, ' '), L('Trả nợ', -f.debt), L('Chuyển sang đầu tư', -f.toInvest), L('Rút từ đầu tư', f.fromInvest), L('Điều chỉnh số dư', f.adjust), L('Tiền cuối kỳ', f.close, 'total'))),
-      h('p', { class: 'note' }, `Tính trên tiền mặt, ngân hàng và tiết kiệm, từ ngày chốt số dư ${f.start ? dayName(f.start) : ''}. Giao dịch cũ hoặc chưa gắn tài khoản không nằm trong bảng này.`)];
-    },
-    bs: () => {
-      const t = C.totals(S, today()), b = C.balances(S, today());
-      const part = (title, list, tot) => h('section', { class: 'card' }, h('div', { class: 'head' }, h('h2', {}, title), h('b', { class: 'num' }, money(tot))), h('div', { class: 'list' }, list.map(a => row(a.name, a.sub, num(a.v, a.v < 0 ? 'neg' : '')))));
-      const A = f => S.accounts.filter(a => C.LIQUID.includes(a.type) === f).map(a => ({ name: a.name, sub: C.ACCOUNT_TYPES[a.type], v: b[a.id] }));
-      return [h('section', { class: 'card hero' }, h('p', { class: 'note' }, `Tài sản ròng ngày ${dayName(today())}`), h('div', { class: 'big' }, money(t.net))),
-        part('Tiền dùng được', A(true), t.liquid), part('Đầu tư, cho vay', A(false), t.invest), part('Nợ phải trả', S.debts.map(d => ({ name: d.who, sub: d.due && `Hạn ${dayName(d.due)}`, v: C.debtLeft(S, d) })), t.owe)];
-    },
-    yr: () => {
-      const r = C.yearTotals(S).slice(-8);
-      if (!r.length) return h('p', { class: 'empty' }, 'Chưa có số liệu.');
-      return h('section', { class: 'card' }, h('h2', {}, 'Thu chi đã ghi qua các năm'),
-        barChart({ rows: r.map(x => ({ ...x, name: `Năm ${x.year}`, short: x.year })), hide: S.settings.hide, label: 'Tổng thu và chi theo năm' }),
-        h('table', {}, h('thead', {}, h('tr', {}, ['Năm', 'Thu', 'Chi'].map(x => h('th', {}, x)))), h('tbody', {}, r.map(x => h('tr', {}, h('td', {}, x.year), h('td', {}, money(x.thu)), h('td', {}, x.chi ? money(x.chi) : 'Chưa ghi'))))));
-    },
-  };
-  return [top('Báo cáo'), seg([['pl', 'Thu chi'], ['cf', 'Dòng tiền'], ['bs', 'Tài sản'], ['yr', 'Các năm']], ui.rep, v => set({ rep: v }), 'Loại báo cáo'), views[ui.rep]()];
-}
+// ---------- Phân tích ----------
+const report = () => [top('Phân tích'), analysis({ S, ui, set, money, short, num, today: today(), groupIcon, groupCls, catTile, accIcon, switcher, row, ymName, dayName, horizon, debtSheet })];
 
 // ---------- Tài khoản và cài đặt ----------
 function more() {
@@ -408,17 +399,18 @@ function more() {
   const jars = C.sum(S.jars.map(j => j.saved)), liquid = C.totals(S, today()).liquid;
   return [
     top('Quản lý'),
-    card('Tài khoản', S.accounts.map(a => row(a.name, C.ACCOUNT_TYPES[a.type], num(b[a.id], b[a.id] < 0 ? 'neg' : ''), () => accSheet(a))), () => accSheet()),
+    card('Tài khoản', S.accounts.map(a => row(a.name, C.ACCOUNT_TYPES[a.type], num(b[a.id], b[a.id] < 0 ? 'neg' : ''), () => accSheet(a), '', accTile(a))), () => accSheet()),
     card('Nợ phải trả', S.debts.length ? S.debts.map(debtRow) : h('p', { class: 'empty' }, 'Không có khoản nợ.'), () => debtSheet()),
     h('section', { class: 'card' }, h('div', { class: 'head' }, h('h2', {}, 'Ngăn tiền để dành'), h('button', { class: 'link', onclick: () => jarSheet() }, 'Thêm')),
       h('p', { class: 'note' }, liquid >= jars ? `Còn ${money(liquid - jars)} chưa chia vào ngăn nào.` : `Đang chia quá số tiền dùng được ${money(jars - liquid)}.`),
       h('div', { class: 'list' }, S.jars.map(j => h('button', { class: 'row', onclick: () => jarSheet(j) }, h('div', {}, h('div', { class: 'prog' }, h('div', {}, h('span', {}, j.name), h('span', { class: 'num' }, `${short(j.saved)} / ${short(j.target)}`))), meter(j.saved, j.target), j.due && h('small', {}, `Cần đủ trước ${dayName(j.due)}`)), icon('right'))))),
-    card('Công cụ', [row('Tính lương', 'Theo hệ số, xếp loại và quỹ lương', '', salarySheet), row('Hạng mục thu chi', `${S.cats.length} hạng mục`, '', catsSheet)]),
-    card('Dữ liệu', [row('Sao lưu', S.lastBackup ? `Lần cuối ${dayName(C.isoDate(new Date(S.lastBackup)))}` : 'Chưa sao lưu lần nào', '', backupSheet), row('Nhập hoặc khôi phục', 'Từ file dữ liệu hoặc bản sao lưu', '', importSheet), row('Xuất sổ ra Excel', 'File CSV, không có mật khẩu', '', csvSheet)]),
+    card('Công cụ', [row('Tính lương', 'Theo hệ số, xếp loại và quỹ lương', '', salarySheet, '', tile('calc', 's1')), row('Hạng mục thu chi', `${S.cats.length} hạng mục`, '', catsSheet, '', tile('layers', 's3'))]),
+    card('Dữ liệu', [row('Sao lưu', S.lastBackup ? `Lần cuối ${dayName(C.isoDate(new Date(S.lastBackup)))}` : 'Chưa sao lưu lần nào', '', backupSheet, '', tile('cloud', 's1')), row('Nhập hoặc khôi phục', 'Từ file dữ liệu hoặc bản sao lưu', '', importSheet, '', tile('down', 's3')), row('Xuất sổ ra Excel', 'File CSV, không có mật khẩu', '', csvSheet, '', tile('up', 's6'))]),
+    card('Giao diện', [row('Nền sáng hoặc tối', { auto: 'Theo cài đặt của máy', light: 'Luôn sáng', dark: 'Luôn tối' }[appTheme.get()], '', () => sheet('Nền sáng hoặc tối', ({ close }) => h('div', {}, [['auto', 'Theo máy'], ['light', 'Sáng'], ['dark', 'Tối']].map(([v, t]) => h('p', {}, h('button', { class: `btn ${v === appTheme.get() ? 'main' : ''}`, onclick: () => { appTheme.set(v); close(); render(); } }, t))))), '', tile('moon', 'mute'))]),
     card('Bảo mật', [
-      row('Tự khóa', set1.autoLock ? `Sau ${set1.autoLock} phút rời app` : 'Ngay khi rời app', '', () => sheet('Tự khóa khi rời app', ({ close }) => h('div', {}, [0, 1, 2, 5, 15].map(m => h('p', {}, h('button', { class: `btn ${m === set1.autoLock ? 'main' : ''}`, onclick: () => { close(); commit(s => { s.settings.autoLock = m; }, 'Đã lưu'); } }, m ? `Sau ${m} phút` : 'Ngay lập tức')))))),
-      row('Mức tiền dự phòng', 'Cảnh báo khi số dư dự kiến thấp hơn', num(set1.reserve), () => sheet('Mức tiền dự phòng', ({ close }) => { const i = moneyInput(set1.reserve, { class: 'amount' }); return [field('Số tiền', i), h('button', { class: 'btn main', onclick: () => { const v = i.money(); close(); commit(s => { s.settings.reserve = v; }, 'Đã lưu'); } }, 'Lưu')]; })),
-      row('Đổi mật khẩu', null, '', passwordSheet), row('Khóa sổ ngay', null, '', lock), row('Xóa toàn bộ dữ liệu', null, '', eraseBox)]),
+      row('Tự khóa', set1.autoLock ? `Sau ${set1.autoLock} phút rời app` : 'Ngay khi rời app', '', () => sheet('Tự khóa khi rời app', ({ close }) => h('div', {}, [0, 1, 2, 5, 15].map(m => h('p', {}, h('button', { class: `btn ${m === set1.autoLock ? 'main' : ''}`, onclick: () => { close(); commit(s => { s.settings.autoLock = m; }, 'Đã lưu'); } }, m ? `Sau ${m} phút` : 'Ngay lập tức'))))), '', tile('lock', 'mute')),
+      row('Mức tiền dự phòng', 'Cảnh báo khi số dư dự kiến thấp hơn', num(set1.reserve), () => sheet('Mức tiền dự phòng', ({ close }) => { const i = moneyInput(set1.reserve, { class: 'amount' }); return [field('Số tiền', i), h('button', { class: 'btn main', onclick: () => { const v = i.money(); close(); commit(s => { s.settings.reserve = v; }, 'Đã lưu'); } }, 'Lưu')]; }), '', tile('shield', 'mute')),
+      row('Đổi mật khẩu', null, '', passwordSheet, '', tile('key', 'mute')), row('Khóa sổ ngay', null, '', lock, '', tile('lock', 'mute')), row('Xóa toàn bộ dữ liệu', null, '', eraseBox, '', tile('trash', 'mute'))]),
   ];
 }
 const saveBtns = (save, del, label = 'Xóa') => [h('button', { class: 'btn main', onclick: save }, 'Lưu'), del && h('div', { class: 'btns' }, h('button', { class: 'btn danger', onclick: del }, label))];
@@ -445,7 +437,7 @@ function accSheet(a) {
       saveBtns(save, a && (() => { if (used) { err.textContent = 'Tài khoản đã có giao dịch nên không xóa được.'; return; } close(); commit(s => { s.accounts = s.accounts.filter(q => q.id !== a.id); }, 'Đã xóa', true); }))];
   });
 }
-const debtRow = d => { const left = C.debtLeft(S, d); return row(d.who, left ? (d.due ? `Hạn ${dayName(d.due)}` : 'Chưa đặt hạn trả') : 'Đã trả xong', num(left), () => debtSheet(d)); };
+const debtRow = d => { const left = C.debtLeft(S, d); return row(d.who, left ? (d.due ? `Hạn ${dayName(d.due)}` : 'Chưa đặt hạn trả') : 'Đã trả xong', num(left), () => debtSheet(d), '', tile('back', 's6')); };
 function debtsSheet() {
   sheet('Kế hoạch trả nợ', ({ close }) => [h('p', { class: 'note' }, 'Kế hoạch trả nợ lấy theo số tiền và hạn trả của từng khoản.'),
     h('section', { class: 'card' }, h('div', { class: 'list', onclick: close }, S.debts.length ? S.debts.map(debtRow) : h('p', { class: 'empty' }, 'Không có khoản nợ.'))),
@@ -588,4 +580,5 @@ function passwordSheet() {
 }
 
 if (!droid && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+document.body.append(chartDefs());
 gate();

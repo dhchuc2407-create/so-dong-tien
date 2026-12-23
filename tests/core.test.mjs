@@ -103,3 +103,21 @@ test('file nhập sai bị từ chối', () => {
   const s = sample(); s.tx = [{ id: '"><img>', d: '2030-01-01', k: 'thu', amt: 1 }];
   assert.throws(() => C.validate(s));
 });
+
+test('phân tích: theo tháng, theo nhóm, dư nợ và chỉ số', () => {
+  const s = sample();
+  s.tx = [
+    { id: '1', d: '2030-02-05', k: 'thu', c: cat(s, 'Lương đợt 1'), amt: 300, a: 'b' },
+    { id: '2', d: '2030-02-09', k: 'thu', c: cat(s, 'Hoàn thuế'), amt: 50, a: 'b' },
+    { id: '3', d: '2031-02-09', k: 'thu', c: cat(s, 'Hoàn thuế'), amt: 7, a: 'b' },
+  ];
+  assert.equal(C.monthly(s, 2030, 'thu')[1], 350);
+  assert.equal(C.monthly(s, 2030, 'thu', 'g-luong1')[1], 300);
+  assert.deepEqual(C.groupTotals(s, 'thu', '2030-01', '2030-12'), { 'g-luong1': 300, 'g-thukhac': 50 });
+  assert.deepEqual(C.planTotals(s, 'chi', '2030-01', '2030-12', T0), { 'g-canhan': 1200, 'g-no': 400 });
+  assert.deepEqual(C.debtTimeline(s, T0, '2030-04').map(x => x.v), [400, 400, 0, 0]);
+  s.tx = [];
+  const h = C.health(s, T0);           // 11 tháng còn lại của 2030, năm sau chưa có kế hoạch
+  assert.equal(h.inc, 3300); assert.equal(h.live, 1100); assert.equal(h.debt, 400);
+  assert.equal(Math.round(h.save * 100), 67); assert.equal(h.debtRatio, 400 / 1500);
+});

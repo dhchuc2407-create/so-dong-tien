@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -95,6 +96,23 @@ public class MainActivity extends Activity {
     }
 
     public class Bridge {
+        /** Đổi màu thanh trạng thái theo nền sáng hoặc tối đang chọn trong app. */
+        @JavascriptInterface
+        public void setDark(final boolean dark) {
+            runOnUiThread(new Runnable() {
+                @Override
+                @SuppressWarnings("deprecation")
+                public void run() {
+                    int c = dark ? 0xFF070B16 : 0xFFE6ECF7;
+                    web.setBackgroundColor(c);
+                    getWindow().setStatusBarColor(c);
+                    getWindow().setNavigationBarColor(c);
+                    getWindow().getDecorView().setSystemUiVisibility(dark ? 0
+                            : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                }
+            });
+        }
+
         @JavascriptInterface
         public void saveFile(final String name, final String type, final String text) {
             runOnUiThread(new Runnable() {

@@ -176,17 +176,6 @@ export function cashflow(st, from, to) {
   return r;
 }
 
-export function yearTotals(st) {
-  const y = {};
-  for (const t of st.tx) {
-    if (t.k !== 'thu' && t.k !== 'chi') continue;
-    const k = t.d.slice(0, 4);
-    y[k] ||= { year: k, thu: 0, chi: 0 };
-    y[k][t.k] += t.amt;
-  }
-  return Object.values(y).sort((a, b) => a.year.localeCompare(b.year));
-}
-
 // ---- Tính lương ----
 const r100 = x => Math.round(x / 100) * 100;
 export function salary(s) {
@@ -242,4 +231,40 @@ export function validate(s) {
     for (const a of Object.values(p)) if (!Array.isArray(a) || a.length !== 12 || a.some(x => !Number.isFinite(x))) bad(`kế hoạch ${y}.`);
   }
   return s;
+}
+
+// ---- Phân tích ----
+// 12 số theo tháng của một năm. k: 'thu' hoặc 'chi'; g: chỉ tính một nhóm.
+export function monthly(st, year, k, g) {
+  const r = Array(12).fill(0);
+  for (const t of st.tx) if (t.k === k && t.d.startsWith(year + '-') && (!g || groupOfCat(st, t.c) === g)) r[Number(t.d.slice(5, 7)) - 1] += t.amt;
+  return r;
+}
+export function groupTotals(st, k, from, to) {
+  const r = {};
+  for (const t of st.tx) {
+    const m = ymOf(t.d);
+    if (t.k !== k || m < from || m > to) continue;
+    const g = groupOfCat(st, t.c);
+    if (g) r[g] = (r[g] || 0) + t.amt;
+  }
+  return r;
+}
+export function planTotals(st, k, from, to, today) {
+  const r = {}, ok = new Set(st.groups.filter(g => g.k === k).map(g => g.id));
+  for (const ym of monthRange(from, to)) for (const [g, v] of Object.entries(planByGroup(st, ym, today))) if (ok.has(g)) r[g] = (r[g] || 0) + v;
+  return r;
+}
+// Dư nợ cuối mỗi tháng nếu trả đúng hạn. Khoản chưa đặt hạn trả được giữ nguyên.
+export const debtTimeline = (st, today, end) => monthRange(ymOf(today), end).map(ym => ({
+  ym, v: sum(st.debts.filter(d => !d.due || ymOf(d.due) > ym).map(d => debtLeft(st, d))),
+}));
+// Ba chỉ số chính, tính trên kế hoạch 12 tháng kể từ tháng sau. null nghĩa là chưa đủ dữ liệu.
+export function health(st, today) {
+  const from = addMonths(ymOf(today), 1), to = addMonths(from, 11), t = totals(st, today);
+  const inc = sum(Object.values(planTotals(st, 'thu', from, to, today)));
+  const out = planTotals(st, 'chi', from, to, today);
+  const live = sum(Object.entries(out).filter(([g]) => g !== DEBT_GROUP).map(([, v]) => v));
+  const own = t.liquid + t.invest;
+  return { inc, live, debt: out[DEBT_GROUP] || 0, months: live > 0 ? t.liquid / (live / 12) : null, save: inc > 0 ? (inc - live) / inc : null, debtRatio: own > 0 ? t.owe / own : null };
 }
