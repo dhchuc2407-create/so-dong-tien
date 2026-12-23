@@ -161,13 +161,24 @@ function render() {
   const y = scrollY, view = { home, book, plan, report, more }[ui.tab];
   const typing = document.activeElement?.id === 'q';
   app.replaceChildren(h('main', { class: 'wrap' }, view()));
-  $('nav.tabs')?.remove();
-  document.body.append(h('nav', { class: 'tabs', 'aria-label': 'Mục chính' }, h('div', {}, TABS.map(t => t
-    ? h('button', { 'aria-current': ui.tab === t[0] ? 'page' : null, onclick: () => go(t[0]) }, icon(t[2]), t[1])
-    : h('button', { class: 'add', 'aria-label': 'Ghi thu chi', onclick: () => txSheet() }, h('span', {}, icon('plus')))))));
+  drawTabs();
   if (typing) { const q = $('#q'); q?.focus(); q?.setSelectionRange(q.value.length, q.value.length); }
   scrollTo(0, drawn === ui.tab ? y : 0);
   drawn = ui.tab;
+}
+// Thanh dưới được giữ nguyên giữa các lần vẽ để giọt kính trượt từ mục này sang mục kia.
+function drawTabs() {
+  let nav = $('nav.tabs');
+  if (!nav) {
+    nav = h('nav', { class: 'tabs', 'aria-label': 'Mục chính' }, h('div', {}, h('i', { class: 'lens' }), TABS.map(t => t
+      ? h('button', { 'data-tab': t[0], onclick: () => go(t[0]) }, icon(t[2]), t[1])
+      : h('button', { class: 'add', 'aria-label': 'Ghi thu chi', onclick: () => txSheet() }, h('span', {}, icon('plus'))))));
+    document.body.append(nav);
+  }
+  nav.querySelectorAll('[data-tab]').forEach(b => b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  const i = TABS.findIndex(t => t?.[0] === ui.tab), lens = nav.querySelector('.lens');
+  lens.style.opacity = i < 0 ? 0 : 1;
+  if (i >= 0) lens.style.transform = `translateX(${i * 100}%)`;
 }
 const go = (tab, more) => { Object.assign(ui, more, { tab }); drawn = ''; render(); };
 const set = o => { Object.assign(ui, o); render(); };
@@ -277,7 +288,7 @@ function txSheet(t0 = {}) {
     };
     const cats = S.cats.filter(c => c.k === t.k).sort((a, b) => (used[b.id] || 0) - (used[a.id] || 0));
     return [
-      t.k !== 'dc' && seg([['chi', 'Chi'], ['thu', 'Thu'], ['ck', 'Chuyển khoản']], t.k, k => pick({ k }), 'Loại'),
+      t.k !== 'dc' && seg([['chi', 'Chi'], ['thu', 'Thu'], ['ck', 'Chuyển']], t.k, k => pick({ k }), 'Loại'),
       field(t.k === 'dc' ? 'Số điều chỉnh (âm là giảm)' : 'Số tiền (đồng)', amt),
       t.k !== 'dc' && h('div', { class: 'chips' }, ['000', '000.000'].map(z => h('button', { class: 'chip', type: 'button', onclick: () => { const v = amt.money() * (z === '000' ? 1e3 : 1e6); if (v <= 1e13) amt.value = v ? C.fmt(v) : ''; } }, `Thêm ${z}`))),
       (t.k === 'thu' || t.k === 'chi') && [h('p', { class: 'note' }, 'Hạng mục'), h('div', { class: 'chips', role: 'group', 'aria-label': 'Hạng mục' }, cats.map(c => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(t.c === c.id), onclick: () => pick({ c: c.id }) }, c.name)))],
@@ -494,9 +505,28 @@ function salarySheet() {
 }
 
 // ---------- Sao lưu, nhập, xuất ----------
+// Bản Android chạy trong khung WebView, việc lưu file do phần Java đảm nhận (android/MainActivity.java).
+const droid = window.AndroidBridge;
+const donePicking = () => setTimeout(() => { picking = false; }, 1000);
+let droidSaved = null;
+window.__fileSaved = r => { droidSaved?.(r); droidSaved = null; };
+// Nút quay lại của Android: đóng bảng đang mở, rồi về Tổng quan, sau cùng mới thoát.
+window.__back = () => {
+  const d = [...document.querySelectorAll('dialog')].at(-1);
+  if (d) { d.close(); d.remove(); return true; }
+  if (S && ui.tab !== 'home') { go('home'); return true; }
+  return false;
+};
 async function giveFile(name, type, text) {
+  if (droid) {
+    picking = true;
+    const r = await new Promise(ok => { droidSaved = ok; droid.saveFile(name, type, text); });
+    donePicking();
+    if (r !== 'ok') throw new DOMException('', r === 'cancel' ? 'AbortError' : 'UnknownError');
+    return;
+  }
   const file = new File([text], name, { type });
-  if (isIos && navigator.canShare?.({ files: [file] })) { picking = true; try { await navigator.share({ files: [file] }); } finally { setTimeout(() => { picking = false; }, 1000); } return; }
+  if (isIos && navigator.canShare?.({ files: [file] })) { picking = true; try { await navigator.share({ files: [file] }); } finally { donePicking(); } return; }
   const a = h('a', { href: URL.createObjectURL(file), download: name });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
@@ -507,7 +537,7 @@ async function backupSheet() {
   const text = JSON.stringify(await V.seal(K, S));
   sheet('Sao lưu', ({ close }) => {
     const err = h('p', { class: 'err', role: 'alert' });
-    return [h('p', { class: 'note' }, 'File sao lưu được mã hóa bằng mật khẩu hiện tại. Trên iPhone, chọn "Lưu vào Tệp" và để trong iCloud Drive để còn dữ liệu khi mất máy.'), err,
+    return [h('p', { class: 'note' }, 'File sao lưu được mã hóa bằng mật khẩu hiện tại. ' + (droid ? 'Nên chọn nơi lưu là Google Drive để còn dữ liệu khi mất máy.' : 'Trên iPhone, chọn "Lưu vào Tệp" và để trong iCloud Drive để còn dữ liệu khi mất máy.')), err,
       h('button', { class: 'btn main', onclick: async () => { try { await giveFile(`so-dong-tien-${today()}.json`, 'application/json', text); close(); commit(s => { s.lastBackup = new Date().toISOString(); }, 'Đã sao lưu'); } catch (e) { fileError(e, err); } } }, 'Lưu file sao lưu')];
   });
 }
@@ -525,8 +555,8 @@ function importSheet() {
     const apply = st => { C.validate(st); const n = S.tx.length; close(); const run = () => commit(s => { const rev = s.rev; for (const k of Object.keys(s)) delete s[k]; Object.assign(s, structuredClone(st), { rev }); }, `Đã nhập ${st.tx.length} giao dịch`, true); n ? confirmBox('Thay dữ liệu hiện tại?', `Sổ đang có ${n} giao dịch. Dữ liệu trong file sẽ thay toàn bộ sổ này.`, 'Thay bằng file', run) : run(); };
     if (box) return [h('p', { class: 'note' }, 'File này có mật khẩu. Nhập mật khẩu của sổ lúc tạo bản sao lưu.'), field('Mật khẩu của file', pw), err,
       h('button', { class: 'btn main', onclick: async e => { e.target.disabled = true; try { apply((await V.unseal(box, pw.value)).state); } catch (x) { err.textContent = x.message; e.target.disabled = false; } } }, 'Mở file')];
-    const f = h('input', { type: 'file', accept: '.json,application/json', onclick: () => { picking = true; }, oncancel: () => { picking = false; }, onchange: async () => {
-      picking = false;
+    const f = h('input', { type: 'file', accept: '.json,application/json', onclick: () => { picking = true; }, oncancel: donePicking, onchange: async () => {
+      donePicking();
       const file = f.files[0]; if (!file) return;
       try {
         if (file.size > 20e6) throw new Error('File quá lớn.');
@@ -557,5 +587,5 @@ function passwordSheet() {
   });
 }
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!droid && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 gate();

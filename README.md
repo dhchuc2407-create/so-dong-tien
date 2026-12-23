@@ -18,3 +18,7 @@ App web ghi thu chi, lập kế hoạch dòng tiền và xem báo cáo. Cài đ�
 - `sw.js`: chạy khi mất mạng. **Tăng `VERSION` mỗi lần sửa app**, nếu không máy đã cài sẽ không nhận bản mới.
 
 Chạy thử: `python3 -m http.server`, kiểm thử: `npm test`.
+
+## Bản Android
+
+Thư mục `android/` đóng gói chính app này vào file APK bằng `android/build.sh`. Bản Android không xin quyền truy cập mạng. Mỗi bản cập nhật phải tăng `versionCode` và ký bằng đúng khóa cũ; khóa ký không nằm trong kho này.

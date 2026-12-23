@@ -4,3 +4,8 @@ du-lieu*.json
 so-dong-tien-*.json
 *.csv
 *.xlsx
+
+# Khóa ký và file đóng gói
+*.keystore
+*.apk
+*.idsig

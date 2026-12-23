@@ -1,6 +1,6 @@
 // Lưu app để mở được khi không có mạng. Mỗi lần sửa app phải tăng VERSION.
 const PREFIX = 'so-dong-tien-';
-const VERSION = PREFIX + 'v1';
+const VERSION = PREFIX + 'v2';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/ui.js', 'js/core.js', 'js/vault.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => e.waitUntil(
