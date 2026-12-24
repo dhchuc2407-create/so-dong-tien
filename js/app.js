@@ -63,6 +63,10 @@ function lock() { S = K = null; ui.q = ''; closeSheets(); gate(); }
 const FREE_TRIES = 5;
 const waitFor = n => n < FREE_TRIES ? 0 : Math.min(15 * 60e3, 30e3 * 2 ** (n - FREE_TRIES));
 const pwInput = (name, ac) => h('input', { type: 'password', name, autocomplete: ac, autocapitalize: 'off', spellcheck: 'false', required: true });
+const withEye = input => {
+  const btn = h('button', { type: 'button', 'aria-label': 'Hiện mật khẩu', 'aria-pressed': 'false', onclick: e => { e.preventDefault(); const on = input.type === 'password'; input.type = on ? 'text' : 'password'; btn.setAttribute('aria-pressed', String(on)); } }, icon('eye'));
+  return h('span', { class: 'pw' }, input, btn);
+};
 const userHint = () => h('input', { class: 'vh', type: 'text', name: 'username', autocomplete: 'username', value: 'so-dong-tien', tabindex: -1, 'aria-hidden': 'true', readonly: true });
 const isIos = /iPhone|iPad/.test(navigator.userAgent);
 const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -93,9 +97,9 @@ function unlockScreen(box) {
       btn.disabled = false; btn.textContent = 'Mở sổ';
     }
   };
-  app.replaceChildren(h('main', { class: 'gate' }, h('img', { src: 'icons/icon-192.png', alt: '' }), h('h1', {}, 'Sổ Dòng Tiền'),
+  app.replaceChildren(h('main', { class: 'gate' }, themeButton(gate), h('img', { src: 'icons/icon-192.png', alt: '' }), h('h1', {}, 'Sổ Dòng Tiền'),
     h('p', { class: 'note' }, 'Nhập mật khẩu để xem sổ.'),
-    h('form', { onsubmit: submit }, userHint(), field('Mật khẩu', pw), err, btn),
+    h('form', { onsubmit: submit }, userHint(), field('Mật khẩu', withEye(pw)), err, btn),
     h('p', {}, h('button', { class: 'link', onclick: forgot }, 'Quên mật khẩu?'))));
 }
 function forgot() {
@@ -131,13 +135,13 @@ function setupScreen() {
       open(k, st); welcome();
     } catch { err.textContent = 'Không lưu được trên máy này. Hãy tắt chế độ duyệt riêng tư rồi thử lại.'; btn.disabled = false; btn.textContent = 'Tạo sổ'; }
   };
-  app.replaceChildren(h('main', { class: 'gate' }, h('img', { src: 'icons/icon-192.png', alt: '' }), h('h1', {}, 'Sổ Dòng Tiền'),
+  app.replaceChildren(h('main', { class: 'gate' }, themeButton(gate), h('img', { src: 'icons/icon-192.png', alt: '' }), h('h1', {}, 'Sổ Dòng Tiền'),
     isIos && !standalone() ? [
       h('p', { class: 'note' }, 'Cài app ra Màn hình chính trước khi tạo mật khẩu, vì dữ liệu trong Safari không tự chuyển sang app đã cài.'),
       h('ul', {}, h('li', {}, 'Bấm nút Chia sẻ của Safari.'), h('li', {}, 'Chọn "Thêm vào MH chính".'), h('li', {}, 'Mở biểu tượng Sổ Dòng Tiền vừa hiện ra.')),
     ] : [
       h('p', { class: 'note' }, 'Đặt mật khẩu cho sổ. Dữ liệu được mã hóa và chỉ nằm trên máy này.'),
-      h('form', { onsubmit: submit }, userHint(), field('Mật khẩu mới', a, `Ít nhất ${MIN_PW} ký tự. Quên mật khẩu là không mở lại được sổ.`), field('Nhập lại mật khẩu', b), err, btn),
+      h('form', { onsubmit: submit }, userHint(), field('Mật khẩu mới', withEye(a), `Ít nhất ${MIN_PW} ký tự. Quên mật khẩu là không mở lại được sổ.`), field('Nhập lại mật khẩu', withEye(b)), err, btn),
     ]));
 }
 function open(k, state) {
@@ -170,13 +174,14 @@ setInterval(() => { if (S && !document.hidden && Date.now() - lastTouch > Math.m
 
 // ---------- Khung ----------
 const TABS = [['home', 'Tổng quan', 'home'], ['book', 'Sổ', 'book'], null, ['plan', 'Kế hoạch', 'plan'], ['report', 'Phân tích', 'chart']];
-let drawn = '';
+let drawn = '', drawnScene = '';
 function render() {
   if (!S) return;
   const y = scrollY, view = { home, book, plan, report, more }[ui.tab];
   const typing = document.activeElement?.id === 'q';
+  const scene = [ui.tab, ui.area, ui.incYear, ui.expYear, ui.per, ui.flowYm, ui.pct].join();  // biểu đồ chỉ chạy hiệu ứng khi đổi nội dung xem
   const kept = $('.areas')?.scrollLeft ?? 0;
-  app.replaceChildren(h('main', { class: `wrap ${drawn === ui.tab ? '' : 'enter'}` }, view()));
+  app.replaceChildren(h('main', { class: `wrap ${drawn === ui.tab ? '' : 'enter'} ${drawn && drawnScene === scene ? '' : 'grow'}` }, view()));
   const strip = $('.areas'), on = strip?.querySelector('[aria-pressed=true]');
   if (strip) {
     strip.scrollLeft = kept;
@@ -186,7 +191,19 @@ function render() {
   drawTabs();
   if (typing) { const q = $('#q'); q?.focus(); q?.setSelectionRange(q.value.length, q.value.length); }
   scrollTo(0, drawn === ui.tab ? y : 0);
-  drawn = ui.tab;
+  if (!drawn && ui.tab === 'home') countUp($('.slab .big'));
+  drawn = ui.tab; drawnScene = scene;
+}
+// Số dư chạy lên khi mở trang. Kết thúc luôn trả lại đúng chuỗi ban đầu.
+function countUp(el) {
+  const text = el.textContent, end = C.parseMoney(text), t0 = performance.now(), ms = 700;
+  if (S.settings.hide || end < 1000 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const step = now => {
+    const p = Math.min(1, (now - t0) / ms);
+    el.textContent = p < 1 ? C.fmt(Math.round(end * (1 - (1 - p) ** 3))) : text;
+    if (p < 1 && el.isConnected) requestAnimationFrame(step);
+  };
+  step(t0);
 }
 // Thanh dưới được giữ nguyên giữa các lần vẽ để giọt kính trượt từ mục này sang mục kia.
 function drawTabs() {
@@ -206,7 +223,12 @@ function drawTabs() {
 const go = (tab, more) => { Object.assign(ui, more, { tab }); drawn = ''; render(); };
 const set = o => { Object.assign(ui, o); render(); };
 const appTheme = window.appTheme;
+const themeButton = redraw => {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  return h('button', { class: 'round', 'aria-label': dark ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối', onclick: () => { appTheme.set(dark ? 'light' : 'dark'); redraw(); } }, icon(dark ? 'sun' : 'moon'));
+};
 const top = (title, over) => h('header', { class: 'top' }, h('div', {}, over && h('small', {}, over), h('h1', {}, title)),
+  ui.tab === 'home' && themeButton(render),
   h('button', { class: 'round', 'aria-label': S.settings.hide ? 'Hiện số tiền' : 'Che số tiền', 'aria-pressed': String(S.settings.hide), onclick: () => commit(s => { s.settings.hide = !s.settings.hide; }) }, icon('eye')),
   h('button', { class: 'round', 'aria-label': 'Tài khoản và cài đặt', onclick: () => go('more') }, icon('gear')));
 const switcher = (label, prev, next) => h('div', { class: 'switch' }, h('button', { class: 'round', 'aria-label': 'Kỳ trước', onclick: prev }, icon('left')), h('b', {}, label), h('button', { class: 'round', 'aria-label': 'Kỳ sau', onclick: next }, icon('right')));
@@ -236,7 +258,7 @@ function home() {
     h('section', { class: 'card slab' }, h('p', {}, 'Tiền dùng được'), h('div', { class: 'big' }, money(t.liquid)),
       pr.length > 1 && !S.settings.hide && [spark([t.liquid, ...pr.map(p => p.bal)]), h('small', { class: 'cap' }, `Dự kiến ${short(pr.at(-1).bal)} vào cuối ${ymName(pr.at(-1).ym).toLowerCase()}`)],
       h('div', { class: 'trio' }, [['Đầu tư', t.invest], ['Nợ phải trả', t.owe], ['Tài sản ròng', t.net]].map(([l, v]) => h('div', {}, h('small', {}, l), h('b', {}, short(v)))))),
-    h('div', { class: 'quick' }, act('up', 'Ghi chi', 's2', () => txSheet({ k: 'chi' })), act('down', 'Ghi thu', 's3', () => txSheet({ k: 'thu' })), act('swap', 'Chuyển', 's1', () => txSheet({ k: 'ck' })),
+    h('div', { class: 'quick' }, act('up', 'Ghi chi', 's2', () => txSheet({ k: 'chi' })), act('down', 'Ghi thu', 's1', () => txSheet({ k: 'thu' })), act('swap', 'Chuyển', 's3', () => txSheet({ k: 'ck' })),
       act('back', 'Trả nợ', 's6', () => debt0 ? debtSheet(debt0) : debtSheet())),
     low && h('button', { class: `alert ${low.bal < 0 ? 'bad' : ''}`, onclick: () => go('report', { area: 'flow' }) }, icon('warn'), h('div', {}, low.bal < 0
       ? `Cuối ${ymName(low.ym).toLowerCase()} dự kiến thiếu ${money(-low.bal)}. Cần giảm chi hoặc dời khoản trả.`
@@ -265,7 +287,12 @@ function txRow(t, withDay) {
   const name = t.k === 'ck' ? `${acc(t.a)?.name ?? '?'} → ${acc(t.b)?.name ?? '?'}` : t.k === 'dc' ? 'Điều chỉnh số dư' : catOf(t.c)?.name ?? 'Chưa phân loại';
   const sub = [withDay && dayName(t.d), t.k !== 'ck' && (acc(t.a)?.name ?? (withDay ? null : 'Chưa gắn tài khoản')), t.n].filter(Boolean).join(' · ');
   const sign = t.k === 'thu' ? '+' : t.k === 'chi' ? '−' : '';
-  return row(name, sub, h('span', { class: `num ${t.k === 'thu' ? 'pos' : ''}` }, S.settings.hide ? DOT : sign + C.fmt(t.amt)), () => txSheet(t), '', t.k === 'ck' ? tile('swap', 's1') : t.k === 'dc' ? tile('swap', 'mute') : catTile(catOf(t.c)));
+  return row(name, sub, h('span', { class: `num ${t.k === 'thu' ? 'pos' : ''}` }, S.settings.hide ? DOT : sign + C.fmt(t.amt)), () => txSheet(t), '', t.k === 'ck' ? tile('swap', 's3') : t.k === 'dc' ? tile('swap', 'mute') : catTile(catOf(t.c)));
+}
+// Chênh lệch thu chi trong ngày, đã tính cả các khoản chuyển và điều chỉnh là 0.
+function dayNet(ts) {
+  const v = C.sum(ts.map(t => t.k === 'thu' ? t.amt : t.k === 'chi' ? -t.amt : 0));
+  return v ? h('span', { class: 'num' }, S.settings.hide ? DOT : `${v > 0 ? '+' : '−'}${C.fmt(Math.abs(v))}`) : null;
 }
 function book() {
   const q = fold(ui.q.trim()), digits = ui.q.replace(/\D/g, '');
@@ -281,7 +308,7 @@ function book() {
     !q && switcher(ymName(ui.ym), () => set({ ym: C.addMonths(ui.ym, -1) }), () => set({ ym: C.addMonths(ui.ym, 1) })),
     seg([['all', 'Tất cả'], ['thu', 'Thu'], ['chi', 'Chi'], ['ck', 'Chuyển']], ui.kind, v => set({ kind: v }), 'Loại giao dịch'),
     h('section', { class: 'card' }, h('div', { class: 'trio' }, [['Thu', inc], ['Chi', exp], ['Chênh lệch', inc - exp]].map(([l, v]) => h('div', {}, h('small', {}, l), h('b', {}, short(v)))))),
-    days.map(d => [h('div', { class: 'day' }, h('span', {}, dayName(d))), h('section', { class: 'card' }, h('div', { class: 'list' }, list.filter(t => t.d === d).map(t => txRow(t))))]),
+    days.map(d => [h('div', { class: 'day' }, h('span', {}, dayName(d)), dayNet(list.filter(t => t.d === d))), h('section', { class: 'card' }, h('div', { class: 'list' }, list.filter(t => t.d === d).map(t => txRow(t))))]),
     !found && h('p', { class: 'empty' }, q ? 'Không tìm thấy giao dịch nào.' : 'Tháng này chưa ghi giao dịch.'),
     found > 200 && h('p', { class: 'empty' }, `Đang hiện 200 trên ${found} giao dịch. Gõ thêm để lọc.`),
   ];

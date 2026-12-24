@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Không xin quyền INTERNET: app không thể gửi dữ liệu ra ngoài. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="vn.sodongtien.app" android:versionCode="2" android:versionName="1.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="vn.sodongtien.app" android:versionCode="3" android:versionName="1.2">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
   <application android:label="Sổ Dòng Tiền" android:icon="@mipmap/icon" android:theme="@style/App" android:allowBackup="false" android:hardwareAccelerated="true">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"

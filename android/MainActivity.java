@@ -74,6 +74,8 @@ public class MainActivity extends Activity {
         if (p.endsWith(".js")) return "text/javascript";
         if (p.endsWith(".css")) return "text/css";
         if (p.endsWith(".png")) return "image/png";
+        if (p.endsWith(".svg")) return "image/svg+xml";
+        if (p.endsWith(".woff2")) return "font/woff2";
         if (p.endsWith(".webmanifest")) return "application/manifest+json";
         return "application/octet-stream";
     }
@@ -103,10 +105,10 @@ public class MainActivity extends Activity {
                 @Override
                 @SuppressWarnings("deprecation")
                 public void run() {
-                    int c = dark ? 0xFF070B16 : 0xFFE6ECF7;
+                    int c = dark ? 0xFF07332E : 0xFFCDEEDD;
                     web.setBackgroundColor(c);
                     getWindow().setStatusBarColor(c);
-                    getWindow().setNavigationBarColor(c);
+                    getWindow().setNavigationBarColor(dark ? 0xFF062823 : 0xFFBFE8DC);
                     getWindow().getDecorView().setSystemUiVisibility(dark ? 0
                             : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
                 }

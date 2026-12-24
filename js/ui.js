@@ -42,6 +42,7 @@ const ICONS = {
   shirt: 'M8 4l-5 4 2.500 3L7 10v10h10V10l1.500 1L21 8l-5-4c-1 2-7 2-8 0z', cup: 'M5 9h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 10h2a2 2 0 0 1 0 5h-2M8 3v3M12 3v3', study: 'M2 9l10-5 10 5-10 5zM6 11.500V17c3 2.500 9 2.500 12 0v-5.500M22 9v6',
   kid: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 11v6M7 13l5 1 5-1M9 21l3-4 3 4', family: 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM16.500 7a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM2.500 20c0-4 2.500-6 5.500-6s5.500 2 5.500 6M15 15c3-.5 6 1 6 5',
   tools: 'M14 6a4 4 0 0 1 5-2l-3 3 1 2 2 1 3-3a4 4 0 0 1-6 5l-8 8-3-3 8-8a4 4 0 0 1 1-3z', receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', percent: 'M6 18L18 6M7.500 5.500a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM16.500 14.500a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',
 };
 // Ô biểu tượng nổi khối, màu theo nhóm.
@@ -57,11 +58,26 @@ export function toast(msg, action) {
   toastTimer = setTimeout(() => { t.className = ''; }, action ? 6000 : 2800);
 }
 
+// Kéo thanh đầu bảng xuống để đóng.
+function dragToClose(d, head, close) {
+  let y0 = null, dy = 0;
+  head.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; y0 = e.clientY; dy = 0; head.setPointerCapture(e.pointerId); d.style.transition = 'none'; });
+  head.addEventListener('pointermove', e => { if (y0 === null) return; dy = Math.max(0, e.clientY - y0); d.style.transform = `translateY(${dy}px)`; });
+  const end = e => {
+    if (y0 === null) return;
+    y0 = null;
+    if (e.type === 'pointerup' && dy > 110) { close(); return; }
+    d.style.transition = 'transform .3s'; d.style.transform = '';
+  };
+  head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
+}
 export function sheet(title, build) {
   const d = h('dialog', { class: 'sheet', 'aria-label': title });
   const close = () => { d.close(); d.remove(); };
   const body = h('div', { class: 'sheet-body' });
-  d.append(h('header', {}, h('h2', {}, title), h('button', { class: 'round', 'aria-label': 'Đóng', onclick: close }, icon('close'))), body);
+  const head = h('header', {}, h('h2', {}, title), h('button', { class: 'round', 'aria-label': 'Đóng', onclick: close }, icon('close')));
+  d.append(head, body);
+  dragToClose(d, head, close);
   d.addEventListener('cancel', e => { e.preventDefault(); close(); });
   d.addEventListener('click', e => { if (e.target === d) close(); });
   const fill = () => body.replaceChildren(...[build({ close, redraw: fill, dialog: d })].flat(Infinity).filter(Boolean));

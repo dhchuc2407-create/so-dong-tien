@@ -100,7 +100,7 @@ export function analysis(x) {
       return [
         a.length > 1 && [
           card('Số dư dự kiến', 'Cuối mỗi tháng, theo hai tình huống thu', lines({ hide, label: 'Số dư dự kiến theo hai tình huống', reserve: S.settings.reserve, xs: a.map(p => `T${C.monthOf(p.ym)}`), names: a.map(p => ymName(p.ym)), series: [{ name: 'Thu đủ kế hoạch', cls: 's1', vals: a.map(p => p.bal) }, { name: 'Thu được 85%', cls: 's2', vals: b.map(p => p.bal) }] })),
-          card('Tháng dư, tháng thiếu', 'Thu trừ chi và trả nợ theo kế hoạch', columns({ hide, signed: true, label: 'Chênh lệch thu chi từng tháng', series: [{ name: 'Chênh lệch', cls: 's1' }], rows: a.map(p => ({ x: C.monthOf(p.ym), name: ymName(p.ym), vals: [p.inc - p.exp], sub: `Thu ${short(p.inc)} · Chi ${short(p.exp)}` })) }),
+          card('Tháng dư, tháng thiếu', 'Thu trừ chi và trả nợ theo kế hoạch', columns({ hide, signed: true, label: 'Chênh lệch thu chi từng tháng', series: [{ name: 'Chênh lệch', cls: 's3' }], rows: a.map(p => ({ x: C.monthOf(p.ym), name: ymName(p.ym), vals: [p.inc - p.exp], sub: `Thu ${short(p.inc)} · Chi ${short(p.exp)}` })) }),
             h('details', {}, h('summary', {}, 'Xem bảng số'), h('table', {}, h('thead', {}, h('tr', {}, ['Tháng', 'Chênh lệch', 'Cuối tháng', 'Nếu thu 85%'].map(t => h('th', {}, t)))), h('tbody', {}, a.map((p, i) => h('tr', {}, h('td', {}, `T${C.monthOf(p.ym)}/${C.yearOf(p.ym)}`), h('td', { class: p.inc < p.exp ? 'neg' : '' }, short(p.inc - p.exp)), h('td', {}, short(p.bal)), h('td', { class: b[i].bal < 0 ? 'neg' : '' }, short(b[i].bal)))))))),
         ],
         h('h2', { class: 'sect' }, 'Lưu chuyển tiền thực tế'),

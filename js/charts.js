@@ -9,7 +9,9 @@ const show$ = (hide, v) => hide ? '•••' : fmtShort(v);
 export function chartDefs() {
   return h('svg', { width: 0, height: 0, class: 'defs', 'aria-hidden': 'true' }, h('defs', {},
     [1, 2, 3, 4, 5, 6, 'neg', 'mute'].map(i => h('linearGradient', { id: `g${i}`, x1: 0, y1: 0, x2: 0, y2: 1 },
-      h('stop', { offset: 0, class: `st${i} hi` }), h('stop', { offset: .45, class: `st${i}` }), h('stop', { offset: 1, class: `st${i} lo` })))));
+      h('stop', { offset: 0, class: `st${i} hi` }), h('stop', { offset: .45, class: `st${i}` }), h('stop', { offset: 1, class: `st${i} lo` }))),
+    [1, 2, 3].map(i => h('linearGradient', { id: `a${i}`, x1: 0, y1: 0, x2: 0, y2: 1 }, h('stop', { offset: 0, class: `st${i} stop0` }), h('stop', { offset: 1, class: `st${i} stop1` }))),
+    h('linearGradient', { id: 'gspark', x1: 0, y1: 0, x2: 0, y2: 1 }, h('stop', { offset: 0, 'stop-color': '#fff', 'stop-opacity': .34 }), h('stop', { offset: 1, 'stop-color': '#fff', 'stop-opacity': 0 }))));
 }
 
 function niceStep(range, n) {
@@ -46,7 +48,7 @@ export function columns({ rows, series, mode = 'group', refName, signed, hide, l
   const bw = Math.min(24, (band * .74 - (n - 1) * 2) / n), read = readout(), groups = [];
   const pick = i => {
     const r = rows[i];
-    groups.forEach((g, j) => g.classList.toggle('dim', j !== i));
+    groups.forEach((g, j) => { g.classList.toggle('dim', j !== i); g.classList.toggle('on', j === i); });
     fillRead(read, r.name, show$(hide, r.total ?? r.vals.reduce((a, b) => a + b, 0)), r.sub);
   };
   const svg = h('svg', { viewBox: `0 0 ${W} ${height}`, class: 'chart', role: 'img', 'aria-label': label }, axis(sc, hide), rows.map((r, i) => {
@@ -62,7 +64,7 @@ export function columns({ rows, series, mode = 'group', refName, signed, hide, l
       return j === last ? h('path', { d: barPath(x0, bw, a, b), class: `bar ${series[j].cls}` }) : h('rect', { x: x0, y: b + Math.min(2, (a - b) / 2), width: bw, height: Math.max(.6, a - b - 2), class: `bar ${series[j].cls}` });
     });
     const g = h('g', { class: 'col', onpointerdown: () => pick(i), onpointerenter: e => { if (e.pointerType === 'mouse') pick(i); } },
-      h('rect', { x: L + band * i, y: 0, width: band, height, class: 'hit' }), bars,
+      h('rect', { x: L + band * i, y: 0, width: band, height, rx: 8, class: 'hit' }), bars,
       r.ref > 0 && h('line', { x1: cx - band * .42, x2: cx + band * .42, y1: sc.y(r.ref), y2: sc.y(r.ref), class: 'tickref' }),
       h('text', { x: cx, y: height - 5, 'text-anchor': 'middle' }, r.x));
     groups.push(g);
@@ -85,7 +87,7 @@ export function lines({ xs, names, series, reserve, hide, label, sub, height = 2
   const svg = h('svg', { viewBox: `0 0 ${W} ${height}`, class: 'chart', role: 'img', 'aria-label': label, tabindex: 0 }, axis(sc, hide),
     series.length === 1 && h('path', { d: `${path(series[0].vals)}L${x(series[0].vals.findLastIndex(v => v !== null))} ${sc.y(0)}L${x(0)} ${sc.y(0)}Z`, class: `area ${series[0].cls}` }),
     reserve > 0 && h('line', { x1: L, x2: W, y1: sc.y(reserve), y2: sc.y(reserve), class: 'ref' }),
-    series.map(s => h('path', { d: path(s.vals), class: `line ${s.cls}` })), cross, dots,
+    series.map(s => h('path', { d: path(s.vals), class: `line ${s.cls}`, pathLength: 1 })), cross, dots,
     xs.map((t, i) => i % every === 0 && h('text', { x: x(i), y: height - 5, 'text-anchor': 'middle' }, t)));
   let cur = 0;
   const show = i => {
@@ -145,18 +147,18 @@ export function waterfall({ steps, hide, label }) {
   let run = 0;
   const bars = steps.map(s => { const a = s.total ? 0 : run; run = s.total ? s.v : run + s.v; return { ...s, a, b: run }; });
   const H = 210, T = 10, B = 34, sc = scaleY(bars.flatMap(b => [b.a, b.b]), H, T, B), band = (W - L) / bars.length, bw = Math.min(24, band * .6), read = readout(), gs = [];
-  const pick = i => { gs.forEach((g, j) => g.classList.toggle('dim', i !== j)); fillRead(read, bars[i].name, (hide || bars[i].total || bars[i].v < 0 ? '' : '+') + show$(hide, bars[i].v)); };
+  const pick = i => { gs.forEach((g, j) => { g.classList.toggle('dim', i !== j); g.classList.toggle('on', i === j); }); fillRead(read, bars[i].name, (hide || bars[i].total || bars[i].v < 0 ? '' : '+') + show$(hide, bars[i].v)); };
   const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'img', 'aria-label': label }, axis(sc, hide), bars.map((b, i) => {
     const cx = L + band * (i + .5), y = Math.min(sc.y(b.a), sc.y(b.b)), ht = Math.max(1.5, Math.abs(sc.y(b.a) - sc.y(b.b)));
-    const g = h('g', { class: 'col', onpointerdown: () => pick(i) }, h('rect', { x: L + band * i, y: 0, width: band, height: H, class: 'hit' }),
-      h('rect', { x: cx - bw / 2, y, width: bw, height: ht, rx: Math.min(4, ht / 2), class: `bar ${b.total ? 'fmute' : b.v < 0 ? 'fneg' : 's1'}` }),
+    const g = h('g', { class: 'col down', onpointerdown: () => pick(i) }, h('rect', { x: L + band * i, y: 0, width: band, height: H, rx: 8, class: 'hit' }),
+      h('rect', { x: cx - bw / 2, y, width: bw, height: ht, rx: Math.min(4, ht / 2), class: `bar ${b.total ? 'fmute' : b.v < 0 ? 'fneg' : 's3'}` }),
       i < bars.length - 1 && h('line', { x1: cx + bw / 2, x2: cx + band - bw / 2, y1: sc.y(b.b), y2: sc.y(b.b), class: 'link-line' }),
       b.x.split('\n').map((t, j) => h('text', { x: cx, y: H - 19 + j * 13, 'text-anchor': 'middle' }, t)));
     gs.push(g);
     return g;
   }));
   pick(bars.length - 1); gs.forEach(g => g.classList.remove('dim'));
-  return h('div', {}, read, svg, legend([['fmute', 'Số dư'], ['s1', 'Tiền vào'], ['fneg', 'Tiền ra']]));
+  return h('div', {}, read, svg, legend([['fmute', 'Số dư'], ['s3', 'Tiền vào'], ['fneg', 'Tiền ra']]));
 }
 
 /* Đồng hồ vòng cho một chỉ số. part: 0..1 */
@@ -168,6 +170,6 @@ export function ring({ part, value, label, cls = 's1', size = 92 }) {
 export const spark = vals => {
   const lo = Math.min(...vals), hi = Math.max(...vals), pts = vals.map((v, i) => [i * 300 / Math.max(1, vals.length - 1), 44 - (v - lo) / Math.max(1, hi - lo) * 36]);
   const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('');
-  return h('svg', { viewBox: '-4 0 308 50', class: 'spark', 'aria-hidden': 'true' }, h('path', { d: `${d}L300 50L0 50Z`, class: 'sa' }), h('path', { d, class: 'sl' }), h('circle', { cx: pts.at(-1)[0], cy: pts.at(-1)[1], r: 4, class: 'sd' }));
+  return h('svg', { viewBox: '-4 0 308 50', class: 'spark', 'aria-hidden': 'true' }, h('path', { d: `${d}L300 50L0 50Z`, class: 'sa' }), h('path', { d, class: 'sl', pathLength: 1 }), h('circle', { cx: pts.at(-1)[0], cy: pts.at(-1)[1], r: 4, class: 'sd' }));
 };
 export const status = (level, text) => h('span', { class: `pill ${level}` }, icon(level === 'good' ? 'ok' : 'warn'), text);
