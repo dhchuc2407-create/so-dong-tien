@@ -1,7 +1,6 @@
 {
-  "name": "Sổ Dòng Tiền",
-  "short_name": "Sổ Dòng Tiền",
-  "description": "Sổ thu chi và kế hoạch dòng tiền cá nhân, dữ liệu mã hóa trên máy.",
+  "name": "Tiện ích",
+  "short_name": "Tiện ích",
   "lang": "vi",
   "id": "./",
   "start_url": "./",

@@ -46,7 +46,7 @@ function commit(change, msg, undo = false) {
     next.rev = before.rev + 1;
     try { await V.saveBox(await V.seal(K, next), before.rev); }
     catch (e) {
-      if (e.message === 'CLASH') { lock(); toast('Sổ vừa được sửa ở cửa sổ khác. Mở khóa lại để lấy bản mới.'); }
+      if (e.message === 'CLASH') { lock(); toast('Có thay đổi từ cửa sổ khác. Mở khóa lại để lấy bản mới.'); }
       else toast('Chưa lưu được. Kiểm tra bộ nhớ trống của máy rồi thử lại.');
       return false;
     }
@@ -67,11 +67,12 @@ const withEye = input => {
   const btn = h('button', { type: 'button', 'aria-label': 'Hiện mật khẩu', 'aria-pressed': 'false', onclick: e => { e.preventDefault(); const on = input.type === 'password'; input.type = on ? 'text' : 'password'; btn.setAttribute('aria-pressed', String(on)); } }, icon('eye'));
   return h('span', { class: 'pw' }, input, btn);
 };
-const userHint = () => h('input', { class: 'vh', type: 'text', name: 'username', autocomplete: 'username', value: 'so-dong-tien', tabindex: -1, 'aria-hidden': 'true', readonly: true });
+const userHint = () => h('input', { class: 'vh', type: 'text', name: 'username', autocomplete: 'username', value: 'toi', tabindex: -1, 'aria-hidden': 'true', readonly: true });
 const isIos = /iPhone|iPad/.test(navigator.userAgent);
 const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const MIN_PW = 8;
 
+// Trước khi mở khóa, màn hình không được để lộ đây là app gì: không tên, không biểu tượng, không nhắc tới tiền hay sổ.
 async function gate() {
   document.querySelectorAll('nav.tabs').forEach(n => n.remove());
   let box;
@@ -81,7 +82,9 @@ async function gate() {
 }
 
 function unlockScreen(box) {
-  const pw = pwInput('password', 'current-password'), err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'btn main' }, 'Mở sổ');
+  const pw = pwInput('password', 'current-password');
+  pw.setAttribute('aria-label', 'Mật khẩu');
+  const err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'btn main' }, 'Mở');
   const submit = async e => {
     e.preventDefault();
     const f = (await V.getMeta('fail')) || { n: 0, at: 0 }, left = f.at + waitFor(f.n) - Date.now();
@@ -94,24 +97,23 @@ function unlockScreen(box) {
     } catch (x) {
       await V.setMeta('fail', { n: f.n + 1, at: Date.now() });
       err.textContent = x.message; pw.value = ''; pw.focus();
-      btn.disabled = false; btn.textContent = 'Mở sổ';
+      btn.disabled = false; btn.textContent = 'Mở';
     }
   };
-  app.replaceChildren(h('main', { class: 'gate' }, themeButton(gate), h('img', { src: 'icons/icon-192.png', alt: '' }), h('h1', {}, 'Sổ Dòng Tiền'),
-    h('p', { class: 'note' }, 'Nhập mật khẩu để xem sổ.'),
-    h('form', { onsubmit: submit }, userHint(), field('Mật khẩu', withEye(pw)), err, btn),
+  app.replaceChildren(h('main', { class: 'gate' }, themeButton(gate), h('span', { class: 'lockmark' }, icon('lock')), h('h1', {}, 'Nhập mật khẩu'),
+    h('form', { onsubmit: submit }, userHint(), h('div', { class: 'field' }, withEye(pw)), err, btn),
     h('p', {}, h('button', { class: 'link', onclick: forgot }, 'Quên mật khẩu?'))));
 }
 function forgot() {
   sheet('Quên mật khẩu', ({ close }) => [
-    h('p', { class: 'note' }, 'Dữ liệu được mã hóa bằng mật khẩu của bạn nên không ai lấy lại giúp được. Nếu còn bản sao lưu và nhớ mật khẩu của bản đó, hãy xóa sổ trên máy này, tạo mật khẩu mới rồi khôi phục.'),
-    h('button', { class: 'btn danger', onclick: () => { close(); eraseBox(); } }, 'Xóa sổ trên máy này'),
+    h('p', { class: 'note' }, 'Dữ liệu được mã hóa bằng mật khẩu của bạn nên không ai lấy lại giúp được. Nếu còn bản sao lưu và nhớ mật khẩu của bản đó, hãy xóa dữ liệu trên máy này, tạo mật khẩu mới rồi khôi phục.'),
+    h('button', { class: 'btn danger', onclick: () => { close(); eraseBox(); } }, 'Xóa dữ liệu trên máy này'),
   ]);
 }
 function eraseBox() {
   sheet('Xóa toàn bộ dữ liệu', ({ close }) => {
     const i = h('input', { type: 'text', autocapitalize: 'characters', autocomplete: 'off' }), err = h('p', { class: 'err', role: 'alert' });
-    return [h('p', { class: 'note' }, 'Mọi giao dịch, kế hoạch và tài khoản trên máy này sẽ mất hẳn. Bản sao lưu đã lưu ra ngoài không bị ảnh hưởng.'),
+    return [h('p', { class: 'note' }, 'Mọi dữ liệu trong app trên máy này sẽ mất hẳn. Bản sao lưu đã lưu ra ngoài không bị ảnh hưởng.'),
       field('Gõ XOA để xác nhận', i), err,
       h('button', { class: 'btn danger', onclick: async () => {
         if (fold(i.value.trim()) !== 'xoa') { err.textContent = 'Chưa đúng chữ XOA.'; return; }
@@ -122,7 +124,7 @@ function eraseBox() {
 
 function setupScreen() {
   const a = pwInput('new-password', 'new-password'), b = pwInput('confirm-password', 'new-password');
-  const err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'btn main' }, 'Tạo sổ');
+  const err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'btn main' }, 'Tiếp tục');
   const submit = async e => {
     e.preventDefault();
     if (a.value.length < MIN_PW) { err.textContent = `Mật khẩu cần ít nhất ${MIN_PW} ký tự.`; return; }
@@ -133,15 +135,15 @@ function setupScreen() {
       await V.saveBox(await V.seal(k, st), null);
       navigator.storage?.persist?.().catch(() => {});
       open(k, st); welcome();
-    } catch { err.textContent = 'Không lưu được trên máy này. Hãy tắt chế độ duyệt riêng tư rồi thử lại.'; btn.disabled = false; btn.textContent = 'Tạo sổ'; }
+    } catch { err.textContent = 'Không lưu được trên máy này. Hãy tắt chế độ duyệt riêng tư rồi thử lại.'; btn.disabled = false; btn.textContent = 'Tiếp tục'; }
   };
-  app.replaceChildren(h('main', { class: 'gate' }, themeButton(gate), h('img', { src: 'icons/icon-192.png', alt: '' }), h('h1', {}, 'Sổ Dòng Tiền'),
+  app.replaceChildren(h('main', { class: 'gate' }, themeButton(gate), h('span', { class: 'lockmark' }, icon('lock')), h('h1', {}, 'Tạo mật khẩu'),
     isIos && !standalone() ? [
       h('p', { class: 'note' }, 'Cài app ra Màn hình chính trước khi tạo mật khẩu, vì dữ liệu trong Safari không tự chuyển sang app đã cài.'),
-      h('ul', {}, h('li', {}, 'Bấm nút Chia sẻ của Safari.'), h('li', {}, 'Chọn "Thêm vào MH chính".'), h('li', {}, 'Mở biểu tượng Sổ Dòng Tiền vừa hiện ra.')),
+      h('ul', {}, h('li', {}, 'Bấm nút Chia sẻ của Safari.'), h('li', {}, 'Chọn "Thêm vào MH chính".'), h('li', {}, 'Mở biểu tượng vừa hiện ra.')),
     ] : [
-      h('p', { class: 'note' }, 'Đặt mật khẩu cho sổ. Dữ liệu được mã hóa và chỉ nằm trên máy này.'),
-      h('form', { onsubmit: submit }, userHint(), field('Mật khẩu mới', withEye(a), `Ít nhất ${MIN_PW} ký tự. Quên mật khẩu là không mở lại được sổ.`), field('Nhập lại mật khẩu', withEye(b)), err, btn),
+      h('p', { class: 'note' }, 'Dữ liệu được mã hóa và chỉ nằm trên máy này.'),
+      h('form', { onsubmit: submit }, userHint(), field('Mật khẩu mới', withEye(a), `Ít nhất ${MIN_PW} ký tự. Quên mật khẩu là không mở lại được.`), field('Nhập lại mật khẩu', withEye(b)), err, btn),
     ]));
 }
 function open(k, state) {
@@ -557,7 +559,7 @@ async function backupSheet() {
   sheet('Sao lưu', ({ close }) => {
     const err = h('p', { class: 'err', role: 'alert' });
     return [h('p', { class: 'note' }, 'File sao lưu được mã hóa bằng mật khẩu hiện tại. ' + (droid ? 'Nên chọn nơi lưu là Google Drive để còn dữ liệu khi mất máy.' : 'Trên iPhone, chọn "Lưu vào Tệp" và để trong iCloud Drive để còn dữ liệu khi mất máy.')), err,
-      h('button', { class: 'btn main', onclick: async () => { try { await giveFile(`so-dong-tien-${today()}.json`, 'application/json', text); close(); commit(s => { s.lastBackup = new Date().toISOString(); }, 'Đã sao lưu'); } catch (e) { fileError(e, err); } } }, 'Lưu file sao lưu')];
+      h('button', { class: 'btn main', onclick: async () => { try { await giveFile(`sao-luu-${today()}.json`, 'application/json', text); close(); commit(s => { s.lastBackup = new Date().toISOString(); }, 'Đã sao lưu'); } catch (e) { fileError(e, err); } } }, 'Lưu file sao lưu')];
   });
 }
 function csvSheet() {
@@ -565,7 +567,7 @@ function csvSheet() {
   const q = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s) && typeof v !== 'number') s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
   const lines = [['Ngày', 'Loại', 'Hạng mục', 'Số tiền', 'Tài khoản', 'Đến tài khoản', 'Nội dung'], ...[...S.tx].sort((a, b) => a.d.localeCompare(b.d)).map(t => [dayName(t.d), KIND[t.k], catOf(t.c)?.name, t.amt, acc(t.a)?.name, acc(t.b)?.name, t.n])];
   const text = '\ufeff' + lines.map(l => l.map(q).join(',')).join('\r\n');
-  sheet('Xuất sổ ra Excel', ({ close }) => { const err = h('p', { class: 'err', role: 'alert' }); return [h('p', { class: 'note' }, 'File này không có mật khẩu, ai mở cũng đọc được. Chỉ lưu ở nơi riêng tư.'), err, h('button', { class: 'btn main', onclick: async () => { try { await giveFile(`so-thu-chi-${today()}.csv`, 'text/csv', text); close(); } catch (e) { fileError(e, err); } } }, 'Lưu file CSV')]; });
+  sheet('Xuất sổ ra Excel', ({ close }) => { const err = h('p', { class: 'err', role: 'alert' }); return [h('p', { class: 'note' }, 'File này không có mật khẩu, ai mở cũng đọc được. Chỉ lưu ở nơi riêng tư.'), err, h('button', { class: 'btn main', onclick: async () => { try { await giveFile(`xuat-${today()}.csv`, 'text/csv', text); close(); } catch (e) { fileError(e, err); } } }, 'Lưu file CSV')]; });
 }
 function importSheet() {
   let box = null;
